@@ -190,20 +190,48 @@
 #define rgb24toyv12_2x2(src, dstY, dstU, dstV, luma_stride, src_stride, rgb2yuv) \
     ff_rgb24toyv12(src, dstY, dstV, dstU, 2, 2, luma_stride, 0, src_stride, rgb2yuv)
 
+/* Reflect the preceding sensor sample to complete the final Bayer cell.
+ * Store only the visible pixel from each row. */
+static void BAYER_RENAME(rgb24_tail)(const uint8_t *input, int input_stride,
+                                    uint8_t *output, int output_stride, int reflect)
+{
+    uint8_t samples[4 * BAYER_SIZEOF];
+    uint8_t rgb[12];
+    const uint8_t *src = samples;
+    uint8_t *dst = rgb;
+    const int src_stride = 2 * BAYER_SIZEOF;
+    const int dst_stride = 6;
+    const int left = reflect * BAYER_SIZEOF;
+
+    memcpy(samples, input, BAYER_SIZEOF);
+    memcpy(samples + BAYER_SIZEOF, input - left, BAYER_SIZEOF);
+    memcpy(samples + src_stride, input + input_stride, BAYER_SIZEOF);
+    memcpy(samples + src_stride + BAYER_SIZEOF, input + input_stride - left, BAYER_SIZEOF);
+    BAYER_TO_RGB24_COPY
+    memcpy(output, rgb, 3);
+    memcpy(output + output_stride, rgb + dst_stride, 3);
+}
+
 static void BAYER_RENAME(rgb24_copy)(const uint8_t *src, int src_stride, uint8_t *dst, int dst_stride, int width)
 {
     int i;
-    for (i = 0 ; i < width; i+= 2) {
+    for (i = 0 ; i + 1 < width; i+= 2) {
         BAYER_TO_RGB24_COPY
         src += 2 * BAYER_SIZEOF;
         dst += 6;
     }
+    if (width & 1)
+        BAYER_RENAME(rgb24_tail)(src, src_stride, dst, dst_stride, width > 1);
 }
 
 static void BAYER_RENAME(rgb24_interpolate)(const uint8_t *src, int src_stride, uint8_t *dst, int dst_stride, int width)
 {
     int i;
 
+    if (width == 1) {
+        BAYER_RENAME(rgb24_tail)(src, src_stride, dst, dst_stride, 0);
+        return;
+    }
     BAYER_TO_RGB24_COPY
     src += 2 * BAYER_SIZEOF;
     dst += 6;
@@ -214,9 +242,33 @@ static void BAYER_RENAME(rgb24_interpolate)(const uint8_t *src, int src_stride, 
         dst += 6;
     }
 
-    if (width > 2) {
+    if (width & 1)
+        BAYER_RENAME(rgb24_tail)(src, src_stride, dst, dst_stride, 1);
+    else if (width > 2) {
         BAYER_TO_RGB24_COPY
     }
+}
+
+/* Reflect the preceding sensor sample to complete the final Bayer cell.
+ * Store only the visible pixel from each row. */
+static void BAYER_RENAME(rgb48_tail)(const uint8_t *input, int input_stride,
+                                    uint16_t *output, int output_stride, int reflect)
+{
+    uint8_t samples[4 * BAYER_SIZEOF];
+    uint16_t rgb[12];
+    const uint8_t *src = samples;
+    uint16_t *dst = rgb;
+    const int src_stride = 2 * BAYER_SIZEOF;
+    const int dst_stride = 6;
+    const int left = reflect * BAYER_SIZEOF;
+
+    memcpy(samples, input, BAYER_SIZEOF);
+    memcpy(samples + BAYER_SIZEOF, input - left, BAYER_SIZEOF);
+    memcpy(samples + src_stride, input + input_stride, BAYER_SIZEOF);
+    memcpy(samples + src_stride + BAYER_SIZEOF, input + input_stride - left, BAYER_SIZEOF);
+    BAYER_TO_RGB48_COPY
+    memcpy(output, rgb, 6);
+    memcpy(output + output_stride, rgb + dst_stride, 6);
 }
 
 static void BAYER_RENAME(rgb48_copy)(const uint8_t *src, int src_stride, uint8_t *ddst, int dst_stride, int width)
@@ -225,11 +277,13 @@ static void BAYER_RENAME(rgb48_copy)(const uint8_t *src, int src_stride, uint8_t
     int i;
 
     dst_stride /= 2;
-    for (i = 0 ; i < width; i+= 2) {
+    for (i = 0 ; i + 1 < width; i+= 2) {
         BAYER_TO_RGB48_COPY
         src += 2 * BAYER_SIZEOF;
         dst += 6;
     }
+    if (width & 1)
+        BAYER_RENAME(rgb48_tail)(src, src_stride, dst, dst_stride, width > 1);
 }
 
 static void BAYER_RENAME(rgb48_interpolate)(const uint8_t *src, int src_stride, uint8_t *ddst, int dst_stride, int width)
@@ -238,6 +292,10 @@ static void BAYER_RENAME(rgb48_interpolate)(const uint8_t *src, int src_stride, 
     int i;
 
     dst_stride /= 2;
+    if (width == 1) {
+        BAYER_RENAME(rgb48_tail)(src, src_stride, dst, dst_stride, 0);
+        return;
+    }
     BAYER_TO_RGB48_COPY
     src += 2 * BAYER_SIZEOF;
     dst += 6;
@@ -248,7 +306,9 @@ static void BAYER_RENAME(rgb48_interpolate)(const uint8_t *src, int src_stride, 
         dst += 6;
     }
 
-    if (width > 2) {
+    if (width & 1)
+        BAYER_RENAME(rgb48_tail)(src, src_stride, dst, dst_stride, 1);
+    else if (width > 2) {
         BAYER_TO_RGB48_COPY
     }
 }
